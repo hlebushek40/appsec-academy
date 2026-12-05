@@ -34,7 +34,7 @@ export const injectionLabs: VulnerabilityLab[] = [
     summary: 'Пользовательские данные склеиваются со строкой SQL-запроса напрямую, позволяя изменить структуру самой команды БД.',
     impact: 'Атакующий может обойти проверку авторизации, выгрузить содержимое всей базы данных, изменить записи или удалить таблицы.',
     mitigation: 'Использовать параметризованные запросы (prepared statements) или ORM с привязкой параметров и ограничивать права учётной записи БД.',
-    demoInput: "' OR '1'='1",
+    demoInput: "admin' --",
     tags: ['Injection', 'Основы'],
     sandbox: 'sqli',
     vulnerableCode: '// Небезопасно: конкатенация строки позволяет изменить логику условия WHERE\nconst sql = "SELECT * FROM users WHERE name = \'" + username + "\'"\nconst result = await db.query(sql)',
