@@ -50,6 +50,10 @@ function resetProgress() {
   const message = props.isEnglish ? 'Reset all completed labs?' : 'Сбросить весь прогресс лабораторий?'
   if (window.confirm(message)) reset()
 }
+function scrollToCatalog() {
+  document.getElementById('catalog')?.scrollIntoView({ behavior: 'smooth' })
+}
+  
 onMounted(load)
 </script>
 
@@ -61,8 +65,8 @@ onMounted(load)
         <div class="eyebrow"><span class="pulse"></span>{{ tr.eyebrow }}</div>
         <h1>{{ props.isEnglish ? 'Study attacks.' : 'Изучай атаки.' }}<br><span>{{ props.isEnglish ? 'Learn to defend.' : 'Учись защищать.' }}</span></h1>
         <p>{{ tr.intro }}</p>
-        <div class="hero-buttons"><a href="#catalog" class="primary-button">{{ tr.open }} <ArrowUpRight :size="17" /></a><span class="hero-note"><Shield :size="15" /> {{ tr.safe }}</span></div>
-      </div>
+        <div class="hero-buttons"><button type="button" class="primary-button" @click="scrollToCatalog">{{ tr.open }} <ArrowUpRight :size="17" /></button><span class="hero-note"><Shield :size="15" /> {{ tr.safe }}</span></div>
+        
       <div class="hero-art" aria-hidden="true"><div class="orbital orbital-one"></div><div class="orbital orbital-two"></div><div class="core-shield"><Shield :size="72" stroke-width="1.15" /></div><div class="float-chip chip-top">HTTP // SECURE</div><div class="float-chip chip-bottom">THREAT MODEL: ACTIVE</div><div class="scan-line"></div></div>
       <div class="hero-index">ACADEMY / 001</div>
     </section>
