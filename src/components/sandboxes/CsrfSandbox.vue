@@ -59,8 +59,21 @@ const srcdoc = computed(() => `<!doctype html>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
   <style>
-    body { font-family: sans-serif; padding: 12px; }
-    button { cursor: pointer; padding: 8px 12px; }
+    body {
+  font-family: sans-serif;
+  padding: 12px;
+  background: #111;
+  color: #eee;
+}
+
+button {
+  cursor: pointer;
+  padding: 8px 12px;
+  background: #222;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: 6px;
+}
   </style>
 </head>
 <body>
