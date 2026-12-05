@@ -53,27 +53,11 @@ const encodedHtml = computed(() => {
   return btoa(binary)
 })
 
-const srcdoc = computed(() => `<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-  <style>
-    body { font: 14px system-ui; color: #dce9df; background: #0a100c; padding: 12px; margin: 0; }
-    .bar { font-size: 12px; color: #8fa896; margin-bottom: 10px; border-bottom: 1px solid #26382b; padding-bottom: 6px; }
-    button { padding: 8px 14px; color: #0b130b; background: #a2f47c; border: 0; border-radius: 5px; cursor: pointer; font-weight: 600; }
-    input { padding: 6px 8px; margin: 4px 0; background: #131d16; border: 1px solid #354f3c; color: #dce9df; border-radius: 4px; }
-  </style>
-</head>
-<body>
-  <div class="bar">Origin: <strong>https://evil.com</strong> (Cross-Origin Frame)</div>
-  <div id="mount"></div>
-  <script>
-    const html = decodeURIComponent(escape(atob('${encodedHtml.value}')));
-    const mount = document.getElementById('mount');
-    mount.innerHTML = html;
+const html = decodeURIComponent(escape(atob('${encodedHtml.value}')))
+const mount = document.getElementById('mount')
+mount.innerHTML = html
 
-    function dispatchCsrf(form) {
+function dispatchCsrf(form) {
   const data = new FormData(form)
 
   parent.postMessage({
@@ -83,27 +67,29 @@ const srcdoc = computed(() => `<!doctype html>
   }, '*')
 }
 
+mount.addEventListener('click', event => {
+  const target = event.target
+  if (!(target instanceof Element)) return
+
+  const button = target.closest('button[type="submit"], input[type="submit"]')
+  if (!button) return
+
+  const form = button.closest('form')
+  if (!form) return
+
+  event.preventDefault()
+  dispatchCsrf(form)
+})
+
 mount.addEventListener('submit', event => {
   event.preventDefault()
+
   if (event.target instanceof HTMLFormElement) {
     dispatchCsrf(event.target)
   }
 }, true)
-
-HTMLFormElement.prototype.submit = function () {
-  dispatchCsrf(this)
-}
-
-HTMLFormElement.prototype.requestSubmit = function (submitter) {
-  this.dispatchEvent(new SubmitEvent('submit', {
-    bubbles: true,
-    cancelable: true,
-    submitter: submitter || null
-  }))
-}
 <\/script>
-</body>
-</html>`)
+`)
 
 function onMessage(event: MessageEvent) {
   if (event.source !== frame.value?.contentWindow || event.data?.type !== 'csrf-submit') return
