@@ -53,44 +53,53 @@ const encodedHtml = computed(() => {
   return btoa(binary)
 })
 
-const html = decodeURIComponent(escape(atob('${encodedHtml.value}')))
-const mount = document.getElementById('mount')
-mount.innerHTML = html
+const srcdoc = computed(() => `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+  <style>
+    body { font-family: sans-serif; padding: 12px; }
+    button { cursor: pointer; padding: 8px 12px; }
+  </style>
+</head>
+<body>
+  <div id="mount"></div>
+  <script>
+    const html = decodeURIComponent(escape(atob('${encodedHtml.value}')))
+    const mount = document.getElementById('mount')
+    mount.innerHTML = html
 
-function dispatchCsrf(form) {
-  const data = new FormData(form)
+    function dispatchCsrf(form) {
+      const data = new FormData(form)
+      parent.postMessage({
+        type: 'csrf-submit',
+        email: String(data.get('email') || ''),
+        csrfToken: String(data.get('csrf_token') || '')
+      }, '*')
+    }
 
-  parent.postMessage({
-    type: 'csrf-submit',
-    email: String(data.get('email') || ''),
-    csrfToken: String(data.get('csrf_token') || '')
-  }, '*')
-}
+    mount.addEventListener('click', event => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      const button = target.closest('button[type="submit"], input[type="submit"]')
+      if (!button) return
+      const form = button.closest('form')
+      if (!form) return
+      event.preventDefault()
+      dispatchCsrf(form)
+    })
 
-mount.addEventListener('click', event => {
-  const target = event.target
-  if (!(target instanceof Element)) return
-
-  const button = target.closest('button[type="submit"], input[type="submit"]')
-  if (!button) return
-
-  const form = button.closest('form')
-  if (!form) return
-
-  event.preventDefault()
-  dispatchCsrf(form)
-})
-
-mount.addEventListener('submit', event => {
-  event.preventDefault()
-
-  if (event.target instanceof HTMLFormElement) {
-    dispatchCsrf(event.target)
-  }
-}, true)
-<\/script>
+    mount.addEventListener('submit', event => {
+      event.preventDefault()
+      if (event.target instanceof HTMLFormElement) {
+        dispatchCsrf(event.target)
+      }
+    }, true)
+  <\/script>
+</body>
+</html>
 `)
-
 function onMessage(event: MessageEvent) {
   if (event.source !== frame.value?.contentWindow || event.data?.type !== 'csrf-submit') return
 
