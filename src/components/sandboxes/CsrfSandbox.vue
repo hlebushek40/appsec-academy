@@ -74,31 +74,34 @@ const srcdoc = computed(() => `<!doctype html>
     mount.innerHTML = html;
 
     function dispatchCsrf(form) {
-      const data = new FormData(form);
-      const email = data.get('email') ? String(data.get('email')) : '';
-      const csrfToken = data.get('csrf_token') ? String(data.get('csrf_token')) : '';
-      parent.postMessage({ type: 'csrf-submit', email, csrfToken }, '*');
-    }
+  const data = new FormData(form)
 
-    mount.querySelectorAll('form').forEach(form => {
-      form.addEventListener('submit', e => {
-        e.preventDefault();
-        dispatchCsrf(form);
-      });
-    });
+  parent.postMessage({
+    type: 'csrf-submit',
+    email: String(data.get('email') || ''),
+    csrfToken: String(data.get('csrf_token') || '')
+  }, '*')
+}
 
-    // Поддержка авто-отправки, если пользователь добавил скрипт или вызвал submit()
-    const origSubmit = HTMLFormElement.prototype.submit;
-    HTMLFormElement.prototype.submit = function() {
-      dispatchCsrf(this);
-    };
+mount.addEventListener('submit', event => {
+  event.preventDefault()
+  if (event.target instanceof HTMLFormElement) {
+    dispatchCsrf(event.target)
+  }
+}, true)
 
-    mount.querySelectorAll('script').forEach(oldScript => {
-      const s = document.createElement('script');
-      s.textContent = oldScript.textContent;
-      oldScript.replaceWith(s);
-    });
-  <\/script>
+HTMLFormElement.prototype.submit = function () {
+  dispatchCsrf(this)
+}
+
+HTMLFormElement.prototype.requestSubmit = function (submitter) {
+  this.dispatchEvent(new SubmitEvent('submit', {
+    bubbles: true,
+    cancelable: true,
+    submitter: submitter || null
+  }))
+}
+<\/script>
 </body>
 </html>`)
 
