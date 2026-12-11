@@ -7,7 +7,12 @@ const emit = defineEmits<{ passed: [] }>()
 
 const mode = ref<'vulnerable' | 'fixed'>('vulnerable')
 const path = ref('readme.txt')
-const result = ref<{ status: 'read' | 'not_found' | 'blocked'; resolvedPath: string; content?: string } | null>(null)
+const result = ref<{
+  status: 'read' | 'not_found' | 'blocked'
+  resolvedPath: string
+  isOutsideRoot: boolean
+  content?: string
+} | null>(null)
 
 const virtualFs: Record<string, string> = {
   '/app/public/readme.txt': 'Welcome to AppSec Academy.\nPublic documentation portal v1.4',
@@ -48,6 +53,8 @@ const t = computed(() => props.isEnglish ? {
   blocked: '403 Forbidden — Path Traversal Blocked',
   vulnWhy: 'Path normalization resolved "../" segments upward without verifying that the final path stays inside /app/public/.',
   fixedWhy: 'Server canonicalized the path and verified path.startsWith("/app/public/") before reading from disk.',
+  normalWhy: 'The requested path resolved safely inside the allowed /app/public/ directory.',
+  notFoundWhy: 'No file exists at the resolved path in the virtual file system.',
   note: 'Virtual file system in memory. Host machine files are never accessed.'
 } : {
   task: 'Сервис отдаёт файлы из директории /app/public/. Попробуй выйти за пределы корневой папки и прочитать /app/private/.env или /etc/passwd.',
@@ -63,24 +70,37 @@ const t = computed(() => props.isEnglish ? {
   blocked: '403 Forbidden — Попытка выхода за пределы директории',
   vulnWhy: 'Нормализация свернула последовательности "../" вверх по дереву, но код не проверил, что итоговый путь остался внутри /app/public/.',
   fixedWhy: 'Сервер привёл путь к каноническому виду и проверил условие resolved.startsWith("/app/public/") до чтения файла.',
+  normalWhy: 'Запрошенный файл находится внутри разрешённой корневой директории /app/public/.',
+  notFoundWhy: 'По итоговому пути в виртуальной файловой системе файл не найден.',
   note: 'Виртуальная файловая система в памяти браузера. Реальные файлы устройства не затрагиваются.'
+})
+
+const explanationText = computed(() => {
+  if (!result.value) return ''
+  if (result.value.status === 'blocked') return t.value.fixedWhy
+  if (result.value.status === 'not_found') return t.value.notFoundWhy
+  if (result.value.isOutsideRoot) return t.value.vulnWhy
+  return t.value.normalWhy
 })
 
 function resolveFile() {
   const target = previewResolvedPath.value
   const isOutsideRoot = !target.startsWith('/app/public/')
 
-    if (mode.value === 'fixed' && isOutsideRoot) {
-    result.value = { status: 'blocked', resolvedPath: target }
-    emit('passed')
+  if (mode.value === 'fixed' && isOutsideRoot) {
+    result.value = {
+      status: 'blocked',
+      resolvedPath: target,
+      isOutsideRoot
+    }
     return
   }
-
 
   if (target in virtualFs) {
     result.value = {
       status: 'read',
       resolvedPath: target,
+      isOutsideRoot,
       content: virtualFs[target]
     }
     if (mode.value === 'vulnerable' && isOutsideRoot) {
@@ -89,7 +109,11 @@ function resolveFile() {
     return
   }
 
-  result.value = { status: 'not_found', resolvedPath: target }
+  result.value = {
+    status: 'not_found',
+    resolvedPath: target,
+    isOutsideRoot
+  }
 }
 
 function fillSample() {
@@ -145,11 +169,11 @@ function reset() {
     <div
       v-if="result"
       class="result-box"
-      :class="result.status === 'blocked' ? 'safe' : result.status === 'read' && !result.resolvedPath.startsWith('/app/public/') ? 'flagged' : 'safe'"
+      :class="result.status === 'read' && result.isOutsideRoot ? 'flagged' : 'safe'"
     >
       <b>{{ result.status === 'read' ? t.read : result.status === 'blocked' ? t.blocked : t.notFound }}</b>
       <pre v-if="result.content" class="file-output"><code>{{ result.content }}</code></pre>
-      <p>{{ mode === 'fixed' && result.status === 'blocked' ? t.fixedWhy : t.vulnWhy }}</p>
+      <p>{{ explanationText }}</p>
     </div>
 
     <div class="notice">{{ t.note }}</div>
@@ -181,4 +205,3 @@ function reset() {
   word-break: break-all;
 }
 </style>
-
