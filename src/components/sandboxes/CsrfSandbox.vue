@@ -58,22 +58,39 @@ const srcdoc = computed(() => `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-  <style>
+    <style>
     body {
-  font-family: sans-serif;
-  padding: 12px;
-  background: #111;
-  color: #eee;
-}
+      font-family: sans-serif;
+      padding: 12px;
+      background: #111;
+      color: #eee;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 80px;
+      margin: 0;
+    }
 
-button {
-  cursor: pointer;
-  padding: 8px 12px;
-  background: #222;
-  color: #eee;
-  border: 1px solid #444;
-  border-radius: 6px;
-}
+    #mount, form {
+      display: flex;
+      justify-content: center;
+      width: 100%;
+    }
+
+    button {
+      cursor: pointer;
+      padding: 10px 18px;
+      background: #16a34a;
+      color: #ffffff;
+      font-weight: 600;
+      border: 1px solid #22c55e;
+      border-radius: 6px;
+      transition: background 0.2s;
+    }
+
+    button:hover {
+      background: #15803d;
+    }
   </style>
 </head>
 <body>
