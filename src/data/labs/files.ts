@@ -1,124 +1,273 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import type { VulnerabilityLab } from '../../types'
 
-export const filesrequestsLabs: VulnerabilityLab[] = [
-  {
-    id: 21,
-    slug: 'lab-21',
-    title: 'Path Traversal',
-    category: 'Files & Requests',
-    difficulty: 'Medium',
-    summary: 'Имя файла из пользовательского запроса напрямую конкатенируется с базовым путём без нормализации последовательностей ../.',
-    impact: 'Злоумышленник может выйти за пределы публичной папки и прочитать конфигурационные файлы, исходный код или ключи сервера.',
-    mitigation: 'Нормализовать итоговый путь через path.resolve и проверять, что он начинается с разрешённой корневой директории.',
-    demoInput: '../../private.txt',
-    tags: ['Files & Requests', 'Практика'],
-    sandbox: 'filesystem',
-    vulnerableCode: '// Небезопасно: пользовательский ввод склеивается с путём без проверки выхода за пределы папки\nreturn fs.readFile(path.join(baseDir, request.query.file))',
-    fixedCode: '// Безопасно: нормализуем путь и проверяем, что он остаётся внутри разрешённой директории\nconst file = path.resolve(baseDir, String(request.query.file))\nif (!file.startsWith(baseDir + path.sep)) throw new ForbiddenError()\nreturn fs.readFile(file)',
-    passCondition: {
-      type: 'path-blocked',
-      description: 'Проверь, что попытка выйти за пределы корневой директории блокируется в защищённом режиме.',
-      descriptionEn: 'Verify that an attempt to traverse outside the root directory is blocked in fixed mode.'
-    },
-    task: 'Попробуй запросить файл за пределами рабочей папки с помощью последовательности ../../ и сравни реакцию уязвимого и защищённого обработчиков.',
-    taskEn: 'Try requesting a file outside the working folder using ../../ sequences and compare vulnerable vs fixed behavior.',
-    resultExplanation: 'Без проверки итогового пути после разрешения ../ сервер открывает произвольные файлы на диске, доступные процессу приложения.',
-    resultExplanationEn: 'Without verifying the resolved path, ../ sequences allow reading arbitrary files accessible to the application process.'
-  },
-  {
-    id: 22,
-    slug: 'lab-22',
-    title: 'Unrestricted File Upload',
-    category: 'Files & Requests',
-    difficulty: 'Medium',
-    summary: 'Форма загрузки сохраняет файлы на диск с оригинальным именем и расширением без проверки содержимого и типа файла.',
-    impact: 'Атакующий может загрузить исполняемый скрипт (например, .php или .html с JS) в публичную директорию и выполнить код на сервере или в браузере.',
-    mitigation: 'Проверять реальный тип файла по сигнатуре (magic bytes), ограничивать допустимые расширения, генерировать случайное имя (UUID) и хранить файлы вне web root.',
-    demoInput: 'shell.php (image/jpeg)',
-    tags: ['Files & Requests', 'Практика'],
-    sandbox: 'filesystem',
-    vulnerableCode: '// Небезопасно: сохраняем файл с оригинальным именем клиента прямо в публичную папку\nconst dest = path.join(\'public/uploads\', req.file.originalname)\nawait fs.writeFile(dest, req.file.buffer)',
-    fixedCode: '// Безопасно: проверяем расширение и сигнатуру, задаём случайное имя и сохраняем вне web root\nif (![\'.png\', \'.jpg\'].includes(ext) || !isValidImageMagicBytes(req.file.buffer)) throw new BadRequestError()\nconst safePath = path.join(PRIVATE_STORAGE_DIR, `${crypto.randomUUID()}${ext}`)\nawait fs.writeFile(safePath, req.file.buffer)',
-    passCondition: {
-      type: 'path-blocked',
-      description: 'Проверь, что загрузка файла с опасным расширением или путём отклоняется защищённым обработчиком.',
-      descriptionEn: 'Verify that uploading a file with a dangerous extension or path is rejected by the hardened handler.'
-    },
-    task: 'Проверь загрузку файла с поддельным типом или опасным расширением в уязвимом и защищённом режимах.',
-    taskEn: 'Test uploading a file with a spoofed type or dangerous extension in vulnerable and fixed modes.',
-    resultExplanation: 'Заголовок Content-Type легко подделать, поэтому сервер обязан проверять содержимое файла, менять его имя и не отдавать загрузки напрямую как исполняемый код.',
-    resultExplanationEn: 'Content-Type headers are trivially spoofed, so servers must inspect file contents, randomize filenames, and store uploads outside web root.'
-  },
-  {
-    id: 23,
-    slug: 'lab-23',
-    title: 'SSRF',
-    category: 'Files & Requests',
-    difficulty: 'Medium',
-    summary: 'Сервер выполняет HTTP-запрос по URL, переданному пользователем, без фильтрации внутренних сетевых адресов и схем протоколов.',
-    impact: 'Злоумышленник может обращаться от имени сервера к внутренним сервисам (127.0.0.1, локальной сети) или облачным метаданным (169.254.169.254).',
-    mitigation: 'Использовать белый список разрешённых доменов, разрешать только HTTP/HTTPS, резолвить DNS и блокировать все приватные и loopback IP-диапазоны.',
-    demoInput: 'http://127.0.0',
-    tags: ['Files & Requests', 'Практика'],
-    sandbox: 'generic',
-    vulnerableCode: '// Небезопасно: сервер загружает произвольный URL без проверки адреса назначения\napp.post(\'/api/fetch-preview\', async (req, res) => {\n  const response = await fetch(req.body.url)\n  res.send(await response.text())\n})',
-    fixedCode: '// Безопасно: разрешаем только HTTPS и проверяем, что IP-адрес не относится к внутренней сети\nconst parsed = new URL(req.body.url)\nif (parsed.protocol !== \'https:\' || await isPrivateOrLoopbackHost(parsed.hostname)) {\n  throw new ForbiddenError(\'Target host is not allowed\')\n}\nconst response = await fetch(parsed.toString(), { redirect: \'error\' })',
-    passCondition: {
-      type: 'manual',
-      description: 'Проверь обращение к внутреннему loopback-адресу в симуляторе и сравни с фильтрацией IP-диапазонов.',
-      descriptionEn: 'Test a request to an internal loopback address in the simulator and compare it with IP range filtering.'
-    },
-    task: 'Передай внутренний адрес (http://127.0.0) в параметре запроса и сравни поведение уязвимого и защищённого режимов.',
-    taskEn: 'Pass an internal address (http://127.0.0) in the request parameter and compare vulnerable vs fixed behavior.',
-    resultExplanation: 'При SSRF сервер выступает прокси для атакующего внутри защищённого периметра, поэтому защита должна блокировать приватные сети и небезопасные редиректы.',
-    resultExplanationEn: 'SSRF turns the server into an internal proxy for the attacker, requiring strict blocking of private IP ranges and untrusted redirects.'
-  },
-  {
-    id: 24,
-    slug: 'lab-24',
-    title: 'XXE',
-    category: 'Files & Requests',
-    difficulty: 'Medium',
-    summary: 'XML-парсер настроен с поддержкой внешних сущностей (External Entities) и обработки DTD-определений.',
-    impact: 'Злоумышленник может внедрить в XML конструкцию DOCTYPE/ENTITY и прочитать локальные файлы сервера или инициировать SSRF-запросы.',
-    mitigation: 'Полностью отключать обработку DTD и внешних сущностей (disallow-doctype-decl / noent: false) в конфигурации XML-парсера.',
-    demoInput: '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><user>&xxe;</user>',
-    tags: ['Files & Requests', 'Практика'],
-    sandbox: 'generic',
-    vulnerableCode: '// Небезопасно: парсер разрешает раскрытие внешних XML-сущностей (noent: true)\nconst doc = libxmljs.parseXml(request.body.xml, { noent: true, dtdload: true })',
-    fixedCode: '// Безопасно: отключаем загрузку DTD и раскрытие внешних сущностей в XML-парсере\nconst doc = libxmljs.parseXml(request.body.xml, { noent: false, dtdload: false, nonet: true })',
-    passCondition: {
-      type: 'manual',
-      description: 'Проверь обработку XML с объявлением внешней сущности ENTITY и сравни с безопасной настройкой парсера.',
-      descriptionEn: 'Test parsing XML with an external ENTITY declaration and compare it with hardened parser settings.'
-    },
-    task: 'Отправь XML-документ с внешней сущностью SYSTEM "file://..." в уязвимом и защищённом режимах.',
-    taskEn: 'Submit an XML payload containing an external SYSTEM "file://..." entity in vulnerable and fixed modes.',
-    resultExplanation: 'Многие XML-парсеры по умолчанию разрешают DTD, что позволяет подставлять содержимое локальных файлов прямо в тело разобранного документа.',
-    resultExplanationEn: 'Many XML parsers enable DTD processing by default, letting attackers inject local file contents directly into parsed XML nodes.'
-  },
-  {
-    id: 25,
-    slug: 'lab-25',
-    title: 'LFI / RFI',
-    category: 'Files & Requests',
-    difficulty: 'Medium',
-    summary: 'Сервер динамически подключает шаблон или модуль на основе имени файла, переданного в параметре запроса.',
-    impact: 'Атакующий может подключить локальный файл с чувствительными данными (LFI) или удалённый вредоносный скрипт (RFI), что ведёт к утечке данных или RCE.',
-    mitigation: 'Никогда не передавать пользовательский ввод в функции подключения файлов; использовать строгий словарь (map/allowlist) разрешённых шаблонов по ключу.',
-    demoInput: 'page=../../config/secrets',
-    tags: ['Files & Requests', 'Практика'],
-    sandbox: 'filesystem',
-    vulnerableCode: '// Небезопасно: имя подключаемого шаблона берётся напрямую из query-параметра\nconst templatePath = `./views/${req.query.page}.ejs`\nres.render(templatePath)',
-    fixedCode: '// Безопасно: выбираем шаблон только из фиксированного словаря разрешённых страниц\nconst VIEWS: Record<string, string> = { home: \'views/home.ejs\', about: \'views/about.ejs\' }\nconst safeView = VIEWS[String(req.query.page)]\nif (!safeView) throw new NotFoundError()\nres.render(safeView)',
-    passCondition: {
-      type: 'path-blocked',
-      description: 'Проверь, что попытка подставить произвольный путь к шаблону отклоняется защищённым обработчиком.',
-      descriptionEn: 'Verify that attempting to pass an arbitrary template path is rejected by the hardened handler.'
-    },
-    task: 'Проверь подстановку относительного пути в параметр выбора страницы (page=../../config/secrets) в уязвимом и защищённом режимах.',
-taskEn: 'Test supplying a relative path in the page selection parameter (page=../../config/secrets) in vulnerable and fixed modes.',
-resultExplanation: 'Динамическое подключение файлов по строке из запроса легко обходится через ../; единственный надёжный способ защиты — белый список идентификаторов.',
-resultExplanationEn: 'Dynamic file inclusion from user strings is easily bypassed with ../ sequences; mapping fixed keys to approved files prevents inclusion flaws.'
+const props = defineProps<{ lab: VulnerabilityLab; isEnglish: boolean }>()
+const emit = defineEmits<{ passed: [] }>()
+
+const isUploadLab = computed(() => props.lab.slug === 'lab-22')
+
+const mode = ref<'vulnerable' | 'fixed'>('vulnerable')
+const path = ref('readme.txt')
+const result = ref<{
+  status: 'ok' | 'not_found' | 'blocked'
+  resolvedPath: string
+  isExploit: boolean
+  content?: string
+} | null>(null)
+
+const virtualFs: Record<string, string> = {
+  '/app/public/readme.txt': 'Welcome to AppSec Academy.\nPublic documentation portal v1.4',
+  '/app/public/help.txt': 'Usage: GET /files?name=readme.txt\nOnly files inside /app/public are intended to be served.',
+  '/app/private/.env': 'DB_HOST=10.0.14.22\nDB_USER=app_prod\nDB_PASS=Sup3rS3cr3tP@ssw0rd!\nJWT_SECRET=9f8a7b6c5d4e3f2a',
+  '/app/private/secret.txt': 'FLAG{path_traversal_escaped_webroot}',
+  '/etc/passwd': 'root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\nstudent:x:1001:1001::/home/student:/bin/bash'
 }
-]
+
+const fileList = computed(() => Object.keys(virtualFs))
+
+watch(() => props.lab.slug, () => {
+  reset()
+}, { immediate: true })
+
+function normalize(input: string): string {
+  const parts: string[] = []
+  for (const part of input.replace(/\\/g, '/').split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..') parts.pop()
+    else parts.push(part)
+  }
+  return '/' + parts.join('/')
+}
+
+const previewResolvedPath = computed(() => {
+  const raw = path.value.trim()
+  if (isUploadLab.value) {
+    const cleanName = raw.split(' ')[0] || 'avatar.png'
+    return normalize('/app/public/uploads/' + cleanName)
+  }
+  return normalize('/app/public/' + raw)
+})
+
+const t = computed(() => {
+  if (isUploadLab.value) {
+    return props.isEnglish ? {
+      task: 'Upload an image to /app/public/uploads/. Try uploading an executable script (e.g. shell.php) with a spoofed Content-Type.',
+      vulnerable: 'Vulnerable Uploader',
+      fixed: 'Hardened Uploader (MIME + UUID)',
+      path: 'Uploaded filename & Content-Type',
+      resolvedLabel: 'Target storage path',
+      run: 'Upload File',
+      insertSample: 'Load Sample Payload',
+      reset: 'Reset',
+      ok: '201 Created — File Uploaded',
+      notFound: '400 Bad Request — Empty Filename',
+      blocked: '403 Forbidden — Dangerous File Extension Blocked',
+      vulnWhy: 'Server trusted client filename and Content-Type, saving an executable script directly inside the public web root.',
+      fixedWhy: 'Server validated magic bytes, rejected executable extensions (.php/.html), and blocked public execution.',
+      normalWhy: 'Safe image file uploaded to the directory.',
+      note: 'Virtual file system in memory. Host machine files are never accessed.'
+    } : {
+      task: 'Загрузи изображение в /app/public/uploads/. Попробуй загрузить исполняемый скрипт (например, shell.php) с поддельным типом image/jpeg.',
+      vulnerable: 'Уязвимый загрузчик',
+      fixed: 'Защищённый загрузчик (проверка сигнатуры)',
+      path: 'Имя файла и Content-Type',
+      resolvedLabel: 'Путь сохранения на сервере',
+      run: 'Загрузить файл',
+      insertSample: 'Вставить пример пейлоада',
+      reset: 'Сбросить',
+      ok: '201 Created — Файл загружен на сервер',
+      notFound: '400 Bad Request — Пустое имя файла',
+      blocked: '403 Forbidden — Опасное расширение или поддельный тип файла',
+      vulnWhy: 'Сервер доверился имени файла и заголовку Content-Type, сохранив исполняемый скрипт прямо в публичную папку.',
+      fixedWhy: 'Сервер проверил реальную сигнатуру (magic bytes), отклонил исполняемое расширение (.php/.html) и заблокировал загрузку.',
+      normalWhy: 'Безопасный файл изображения успешно загружен.',
+      note: 'Виртуальная файловая система в памяти браузера. Реальные файлы устройства не затрагиваются.'
+    }
+  }
+
+  return props.isEnglish ? {
+    task: 'The file endpoint serves documents from /app/public/. Try to escape the root directory and read sensitive files like /app/private/.env or /etc/passwd.',
+    vulnerable: 'Vulnerable Resolver',
+    fixed: 'Fixed Resolver (chroot check)',
+    path: 'Requested filename (?file=)',
+    resolvedLabel: 'Resolved server path',
+    run: 'Fetch File',
+    insertSample: 'Load Sample Payload',
+    reset: 'Reset',
+    ok: '200 OK — File Contents',
+    notFound: '404 Not Found — File Does Not Exist',
+    blocked: '403 Forbidden — Path Traversal Blocked',
+    vulnWhy: 'Path normalization resolved "../" segments upward without verifying that the final path stays inside /app/public/.',
+    fixedWhy: 'Server canonicalized the path and verified path.startsWith("/app/public/") before reading from disk.',
+    normalWhy: 'The requested path resolved safely inside the allowed /app/public/ directory.',
+    note: 'Virtual file system in memory. Host machine files are never accessed.'
+  } : {
+    task: 'Сервис отдаёт файлы из директории /app/public/. Попробуй выйти за пределы корневой папки и прочитать /app/private/.env или /etc/passwd.',
+    vulnerable: 'Уязвимый резолвер',
+    fixed: 'Исправленный резолвер (проверка корня)',
+    path: 'Имя файла (?file=)',
+    resolvedLabel: 'Итоговый путь на сервере',
+    run: 'Запросить файл',
+    insertSample: 'Вставить пример пейлоада',
+    reset: 'Сбросить',
+    ok: '200 OK — Содержимое файла',
+    notFound: '404 Not Found — Файл не существует',
+    blocked: '403 Forbidden — Попытка выхода за пределы директории',
+    vulnWhy: 'Нормализация свернула последовательности "../" вверх по дереву, но код не проверил, что итоговый путь остался внутри /app/public/.',
+    fixedWhy: 'Сервер привёл путь к каноническому виду и проверил условие resolved.startsWith("/app/public/") до чтения файла.',
+    normalWhy: 'Запрошенный файл находится внутри разрешённой корневой директории /app/public/.',
+    note: 'Виртуальная файловая система в памяти браузера. Реальные файлы устройства не затрагиваются.'
+  }
+})
+
+const explanationText = computed(() => {
+  if (!result.value) return ''
+  if (result.value.status === 'blocked') return t.value.fixedWhy
+  if (result.value.status === 'not_found') return isUploadLab.value ? t.value.notFound : (props.isEnglish ? 'No file exists at the resolved path in the virtual file system.' : 'По итоговому пути в виртуальной файловой системе файл не найден.')
+  if (result.value.isExploit) return t.value.vulnWhy
+  return t.value.normalWhy
+})
+
+function executeAction() {
+  const target = previewResolvedPath.value
+
+  if (isUploadLab.value) {
+    const raw = path.value.trim()
+    if (!raw) {
+      result.value = { status: 'not_found', resolvedPath: target, isExploit: false }
+      return
+    }
+    const isDangerous = /\.(php|phtml|html|htm|js|jsp|asp|aspx|sh|exe)(\s|$)/i.test(raw) || raw.includes('..')
+
+    if (mode.value === 'fixed' && isDangerous) {
+      result.value = { status: 'blocked', resolvedPath: target, isExploit: true }
+      emit('passed')
+      return
+    }
+
+    result.value = {
+      status: 'ok',
+      resolvedPath: target,
+      isExploit: isDangerous,
+      content: isDangerous
+        ? `Saved executable payload to ${target}\n[!] RCE / XSS triggered when accessing ${target}`
+        : `Saved safe image to ${target}`
+    }
+    return
+  }
+
+  const isOutsideRoot = !target.startsWith('/app/public/')
+
+  if (mode.value === 'fixed' && isOutsideRoot) {
+    result.value = { status: 'blocked', resolvedPath: target, isExploit: true }
+    emit('passed')
+    return
+  }
+
+  if (target in virtualFs) {
+    result.value = {
+      status: 'ok',
+      resolvedPath: target,
+      isExploit: isOutsideRoot,
+      content: virtualFs[target]
+    }
+    return
+  }
+
+  result.value = { status: 'not_found', resolvedPath: target, isExploit: isOutsideRoot }
+}
+
+function fillSample() {
+  if (isUploadLab.value) {
+    path.value = props.lab.demoInput || 'shell.php (image/jpeg)'
+  } else {
+    path.value = '../../etc/passwd'
+  }
+  result.value = null
+}
+
+function reset() {
+  mode.value = 'vulnerable'
+  path.value = isUploadLab.value ? 'avatar.png (image/png)' : 'readme.txt'
+  result.value = null
+}
+</script>
+
+<template>
+  <div class="sandbox-stack">
+    <p class="sandbox-intro">{{ t.task }}</p>
+
+    <div class="mode-switch">
+      <button
+        :class="{ active: mode === 'vulnerable' }"
+        @click="mode = 'vulnerable'; result = null"
+      >
+        {{ t.vulnerable }}
+      </button>
+      <button
+        :class="{ active: mode === 'fixed' }"
+        @click="mode = 'fixed'; result = null"
+      >
+        {{ t.fixed }}
+      </button>
+    </div>
+
+    <label class="input-label">{{ t.path }}</label>
+    <input v-model="path" spellcheck="false" autocomplete="off" @input="result = null">
+
+    <div class="resolved-preview">
+      <span>{{ t.resolvedLabel }}:</span>
+      <code>{{ previewResolvedPath }}</code>
+    </div>
+
+    <div class="sim-actions">
+      <button class="primary-button" @click="executeAction">{{ t.run }}</button>
+      <button class="secondary-button" @click="fillSample">{{ t.insertSample }}</button>
+      <button class="secondary-button" @click="reset">{{ t.reset }}</button>
+    </div>
+
+    <div v-if="!isUploadLab" class="code-window virtual-files">
+      <div class="code-top"><small>/ VIRTUAL FILE TREE</small></div>
+      <pre>{{ fileList.join('\n') }}</pre>
+    </div>
+
+    <div
+      v-if="result"
+      class="result-box"
+      :class="result.status === 'ok' && result.isExploit ? 'flagged' : 'safe'"
+    >
+      <b>{{ result.status === 'ok' ? t.ok : result.status === 'blocked' ? t.blocked : t.notFound }}</b>
+      <pre v-if="result.content" class="file-output"><code>{{ result.content }}</code></pre>
+      <p>{{ explanationText }}</p>
+    </div>
+
+    <div class="notice">{{ t.note }}</div>
+  </div>
+</template>
+
+<style scoped>
+.resolved-preview {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.85rem;
+}
+
+.file-output {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+</style>
